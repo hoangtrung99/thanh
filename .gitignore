@@ -1,0 +1,11 @@
+target/
+.build/
+build/
+*.app
+.DS_Store
+__pycache__/
+
+# Studies, plans and experiments: they stay on this Mac.
+/design/
+/docs/
+/spike/
