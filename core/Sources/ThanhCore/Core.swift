@@ -442,7 +442,7 @@ public final class Core: NSObject, NSApplicationDelegate {
 
     private func followTerminal() {
         let isSeen = policy.looksIntoPane(of: policy.now.app)
-        agents.follow(isSeen ? policy.now.app : nil)
+        agents.follow(isSeen ? policy.now.app : nil, process: focus.process)
         prompt.follow(isSeen ? 0 : focus.process)
     }
 

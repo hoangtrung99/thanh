@@ -47,11 +47,11 @@ final class AgentDetector {
 
     /// The terminal in front, or nil when no condition looks into a pane.
     /// The same one again is entered anew: its pane is reported once more.
-    func follow(_ terminal: String?) {
+    func follow(_ terminal: String?, process: pid_t = 0) {
         guard terminal != nil || self.terminal != nil else { return }
         if terminal != self.terminal { title = nil }
         self.terminal = terminal
-        finder.follow(terminal)
+        finder.follow(terminal, process: process)
     }
 
     /// The window title or the focus changed.

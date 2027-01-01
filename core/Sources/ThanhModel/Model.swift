@@ -72,7 +72,7 @@ public let terminals: Set<String> = [
 
 /// Editors whose terminal panel is a pane of its own. The rest of the app keeps its own rule, so
 /// the editor is not switched with whatever runs in that panel. VS Code cannot be asked for its
-/// tty: after a key, the device that read it gives the pane away, as in Alacritty.
+/// tty: the one terminal it started gives the pane away, and a key still does when several are open.
 public let terminalPanels: Set<String> = [
     "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92",
 ]

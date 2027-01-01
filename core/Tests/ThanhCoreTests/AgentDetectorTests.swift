@@ -55,6 +55,52 @@ struct AgentDetectorTests {
         #expect(focused(nil, [tmux]) == tmux)
     }
 
+    @Test func tmuxSocketFlagsAreTakenFromTheClient() {
+        #expect(TerminalTTY.socketArguments(["tmux"]) == [])
+        #expect(TerminalTTY.socketArguments(["tmux", "-L", "work", "attach"]) == ["-L", "work"])
+        #expect(TerminalTTY.socketArguments(["tmux", "-S", "/tmp/s", "-f", "/tmp/c"]) == ["-S", "/tmp/s", "-f", "/tmp/c"])
+        #expect(TerminalTTY.socketArguments(["tmux", "-Lwork"]) == ["-Lwork"])
+    }
+
+    /// The terminal reports tmux, and tmux itself names the pane. No key is needed.
+    @Test func tmuxShowsItsPaneBeforeAKey() async {
+        let found = Shared<[String]>([]), inside = Shared<dev_t>(2)
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["codex"], 3: ["claude"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in [] }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil },
+                                 paneInside: { $0 == 9 ? inside.value : nil }, devicesStartedBy: { _ in [] })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .device(9) }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow("com.apple.Terminal")
+        await settle(finder)
+        #expect(found.value.last == "agent Codex")
+        inside.value = 3
+        finder.queue.sync { finder.tick() }
+        await settle(finder)
+        #expect(found.value.last == "agent Claude Code", "tmux moved the focus, and no key was needed")
+        inside.value = 1
+        finder.queue.sync { finder.tick() }
+        await settle(finder)
+        #expect(found.value.last == "other ")
+        finder.follow(nil)
+    }
+
+    /// VS Code and Cursor cannot be asked. The one terminal they started is enough, and tmux inside it is unwrapped.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func anEditorTerminalSeesTmuxBeforeAKey(terminal: String) async {
+        let found = Shared<[String]>([]), started = Shared<[dev_t]>([9])
+        let names: [dev_t: [String]] = [2: ["claude"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in [] }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil },
+                                 paneInside: { $0 == 9 ? 2 : nil }, devicesStartedBy: { _ in started.value })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal, process: 42)
+        await settle(finder)
+        #expect(found.value.last == "agent Claude Code")
+        started.value = [9, 8]
+        finder.follow(terminal, process: 42)
+        await settle(finder)
+        #expect(found.value.last == "unknown ", "two terminals, and none has the focus yet")
+        finder.follow(nil)
+    }
+
     @Test func theSignInFrontOfATitleIsAnAnimation() {
         #expect(AgentDetector.withoutSign("⠂ Fix login") == AgentDetector.withoutSign("✳ Fix login"))
         #expect(AgentDetector.withoutSign("zsh ~") == "zsh ~")
