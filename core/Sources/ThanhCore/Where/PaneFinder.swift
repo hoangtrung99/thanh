@@ -3,8 +3,9 @@ import Foundation
 /// Finds the focused pane of the terminal in front, and what runs in it. A window title cannot
 /// tell: agents title their tab after the conversation, and users name tabs. Rex is asked for its
 /// session; Terminal, iTerm2 and Ghostty for the device of their focused pane. In any other
-/// terminal, and when the user refuses that access, the device that reads the keys gives the pane
-/// away (see `TerminalTTY`).
+/// terminal, including the panel of VS Code and Cursor, and when the user refuses that access, the
+/// device that reads the keys gives the pane away (see `TerminalTTY`). Inside tmux that device is
+/// the inner pane, once a key has been read there.
 /// Safe to share, because everything in here runs on `queue`.
 nonisolated final class PaneFinder: @unchecked Sendable {
     struct Finding: Equatable {

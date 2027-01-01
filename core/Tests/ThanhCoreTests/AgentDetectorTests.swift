@@ -108,6 +108,53 @@ struct AgentDetectorTests {
         finder.follow(nil)
     }
 
+    /// VS Code and Cursor cannot be asked for a tty. After a key, the pane is the device that read it.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func anEditorTerminalFollowsTheKeysLikeAnyOther(terminal: String) async {
+        let reads = Shared<[dev_t]>([]), found = Shared<[String]>([])
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["claude"]]
+        let mac = PaneFinder.Mac(reads: { _ in reads.value }, foreground: { (names[$0] ?? [], 100 + $0) }, passwordPrompt: { _ in nil })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal)
+        await settle(finder)
+        #expect(found.value == ["unknown "], "no key yet, so the pane cannot be told")
+        reads.value = [1]
+        finder.keyPressed(at: 1)
+        await wait { found.value.last == "other " }
+        #expect(found.value.last == "other ")
+        reads.value = [2]
+        finder.keyPressed(at: 2)
+        await wait { found.value.last == "agent Claude Code" }
+        #expect(found.value.last == "agent Claude Code")
+        finder.follow(nil)
+    }
+
+    /// tmux in the VS Code or Cursor panel: the outer device is tmux until a key is read in the pane.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func tmuxInsideAnEditorTerminalIsSeenAfterAKey(terminal: String) async {
+        let reads = Shared<[dev_t]>([]), found = Shared<[String]>([])
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["codex"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in reads.value }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal)
+        await settle(finder)
+        #expect(found.value.last == "unknown ", "tmux hides it until a key is pressed")
+        reads.value = [9]
+        finder.keyPressed(at: 1)
+        await wait { found.value.last == "unknown " }
+        try? await Task.sleep(for: .seconds(0.2))
+        #expect(found.value.last == "unknown ", "tmux alone is still unseen")
+        reads.value = [9, 2]
+        finder.keyPressed(at: 2)
+        await wait { found.value.last == "agent Codex" }
+        #expect(found.value.last == "agent Codex")
+        reads.value = [9, 1]
+        finder.keyPressed(at: 3)
+        await wait { found.value.last == "other " }
+        #expect(found.value.last == "other ")
+        finder.follow(nil)
+    }
+
     /// The dialog of macOS takes the keys of whoever is typing, so nothing here may call for it.
     @Test func aTerminalThatMayNotBeAskedIsReportedAndLeftInPeace() async {
         let questions = Shared(0), answer = Shared(TerminalQuestions.Answer.noAccess(.notAsked)), access = Shared<[PaneAccess]>([])
@@ -215,7 +262,7 @@ struct AgentDetectorTests {
     }
 
     /// Two agents in tmux, or in a terminal that cannot be asked: only the keys show which one has the focus.
-    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", [])] as [(String, [dev_t])])
+    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", []), ("com.microsoft.VSCode", []), ("com.todesktop.230313mzl4w4u92", [9])] as [(String, [dev_t])])
     func theKeysTellThatAnotherPaneHasTheFocus(terminal: String, tmux: [dev_t]) async {
         let panes = await Panes(terminal, tmux.first ?? 0)
         await panes.press(tmux); await panes.press(tmux + [1]); await panes.press(tmux + [1])
@@ -236,7 +283,7 @@ struct AgentDetectorTests {
     }
 
     /// sudo and ssh read a password at Return. Until then nobody has read a key, and the pane of the agent would keep the focus.
-    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", [])] as [(String, [dev_t])])
+    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", []), ("com.microsoft.VSCode", [9])] as [(String, [dev_t])])
     func aKeyThatNobodyReadsIsForThePasswordPrompt(terminal: String, tmux: [dev_t]) async {
         let panes = await Panes(terminal, tmux.first ?? 0), agent = "\(terminal) 1 1 agent"
         await panes.press(tmux + [1]); await panes.press(tmux)

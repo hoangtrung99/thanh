@@ -297,6 +297,8 @@ public final class Core: NSObject, NSApplicationDelegate {
         focus.read = { [unowned self] facts, moved in
             guard facts.app == policy.now.app else { return }
             router.read(facts)
+            policy.read(panel: terminalPanels.contains(facts.app) && facts.isTerminalPanel)
+            followTerminal()
             tellRecorder()
             recorder.note("field", "\(facts.withoutTitles)\(moved ? ", moved" : "")")
             recorder.chose(router.route)

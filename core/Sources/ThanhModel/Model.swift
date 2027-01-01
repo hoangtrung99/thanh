@@ -70,6 +70,13 @@ public let terminals: Set<String> = [
     "org.alacritty", "com.github.wez.wezterm", "sh.kero",
 ]
 
+/// Editors whose terminal panel is a pane of its own. The rest of the app keeps its own rule, so
+/// the editor is not switched with whatever runs in that panel. VS Code cannot be asked for its
+/// tty: after a key, the device that read it gives the pane away, as in Alacritty.
+public let terminalPanels: Set<String> = [
+    "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92",
+]
+
 public struct Modifiers: OptionSet, Codable, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }

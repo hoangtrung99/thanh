@@ -88,7 +88,10 @@ class AppEyes {
         // The web page itself answers these, and some pages stutter from it. Only address bars and
         // the code blocks of Notion need them.
         if facts.role == "AXTextField" || facts.role == "AXComboBox" { facts.domIdentifier = AX.string(field, "AXDOMIdentifier") }     // the second is Firefox's since version 150
-        if facts.role == "AXTextField" || facts.app == "notion.id" { facts.domClasses = AX.strings(field, "AXDOMClassList") ?? [] }
+        // The panel of VS Code and Cursor is an xterm.js field, and its label is translated.
+        if facts.role == "AXTextField" || facts.app == "notion.id" || terminalPanels.contains(facts.app) {
+            facts.domClasses = AX.strings(field, "AXDOMClassList") ?? []
+        }
         return true
     }
 

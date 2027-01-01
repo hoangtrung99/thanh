@@ -142,6 +142,43 @@ struct PolicyTests {
         p.enter("com.apple.Terminal"); #expect(p.verdict == .init(on: false, reason: .nothing))
     }
 
+    /// The editor of VS Code and Cursor keeps the last choice of the whole app. Only the terminal
+    /// panel looks into the pane, as a terminal of its own.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func anEditorKeepsItsOwnStateAndItsTerminalLooksIntoThePane(app: String) {
+        var p = policy()
+        p.enter(app)
+        #expect(p.verdict.on); #expect(!p.looksIntoPane(of: app), "the editor is no terminal")
+        p.toggle(); #expect(!p.verdict.on)
+        p.read(panel: true)
+        #expect(p.looksIntoPane(of: app))
+        #expect(p.verdict == .init(on: false, reason: .hidden), "no key yet, so the pane cannot be told")
+        p.see(.other, program: "zsh 1", names: ["zsh"], agent: "")
+        #expect(p.verdict == .init(on: false, reason: .shell))
+        p.see(.agent, program: "claude 2", names: ["claude"], agent: "Claude Code")
+        #expect(p.verdict == .init(on: true, reason: .agent, detail: "Claude Code"))
+        p.see(.unknown, program: "tmux 9", names: ["tmux"], agent: "")
+        #expect(p.verdict == .init(on: false, reason: .hidden), "tmux hides the pane until a key")
+        p.read(panel: false)
+        #expect(!p.looksIntoPane(of: app))
+        #expect(!p.verdict.on, "the editor keeps the choice made there")
+        #expect(p.memory.remembered[app] == false)
+        p.read(panel: true)
+        p.see(.agent, program: "claude 2", names: ["claude"], agent: "Claude Code")
+        #expect(p.verdict.on)
+        p.enter("other"); p.enter(app)
+        #expect(!p.looksIntoPane(of: app), "until the field is read again")
+        #expect(!p.verdict.on, "the editor comes back as it was left")
+    }
+
+    /// A rule the user wrote for the whole app still wins, in the editor and in the panel.
+    @Test func aRuleForTheWholeEditorWinsOverItsTerminalPanel() {
+        var p = policy { $0.apps = [AppRule(id: "com.microsoft.VSCode", name: "Code", mode: .on)] }
+        p.enter("com.microsoft.VSCode")
+        p.read(panel: true)
+        #expect(p.verdict.on); #expect(!p.looksIntoPane(of: "com.microsoft.VSCode"))
+    }
+
     @Test func theShortcutOverridesARuleUntilTheAppIsLeft() {
         var p = policy { $0.apps = [AppRule(id: "xcode", name: "Xcode", mode: .off)] }
         p.enter("xcode"); #expect(!p.verdict.on)
