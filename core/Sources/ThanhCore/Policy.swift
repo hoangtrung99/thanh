@@ -16,6 +16,8 @@ struct Policy {
         var program = ""            // identity of the program in the pane, "" while unseen
         var programs: [String] = [] // names of what runs there: "caffeinate", "claude"
         var agent = ""              // its name, to show
+        /// The caret is in the terminal panel of VS Code or Cursor. The editor of the same app is not.
+        var inPanel = false
     }
 
     struct Verdict: Equatable {
@@ -45,7 +47,11 @@ struct Policy {
 
     func rule(of app: String) -> AppRule? {
         if own.contains(app) { return AppRule(id: app, name: "", mode: triesTyping ? .on : .off) }
-        return settings.apps.first { $0.id == app } ?? (terminals.contains(app) ? .terminal(id: app) : nil)
+        if let saved = settings.apps.first(where: { $0.id == app }) { return saved }
+        if terminals.contains(app) { return .terminal(id: app) }
+        // Only while the caret is in that panel: the editor keeps `defaultMode`.
+        if now.inPanel, now.app == app, terminalPanels.contains(app) { return .terminal(id: app) }
+        return nil
     }
 
     func looksIntoPane(of app: String) -> Bool {
@@ -107,6 +113,7 @@ struct Policy {
         left[now.app] = now
         let seen = left[app] ?? Facts()
         (now.app, now.title, now.pane, now.program, now.programs, now.agent) = (app, seen.title, seen.pane, seen.program, seen.programs, seen.agent)
+        now.inPanel = false
         ruleChoices = [:]
         paneChoices[""] = nil
         remember()
@@ -114,6 +121,7 @@ struct Policy {
 
     mutating func show(overlay: String?) { now.overlay = overlay; remember() }
     mutating func read(title: String?) { now.title = title }
+    mutating func read(panel: Bool) { now.inPanel = panel }
     mutating func use(source: String, name: String, turnsOff: Bool) {
         (now.source, now.sourceName, now.sourceTurnsOff) = (source, name, turnsOff)
         remember()

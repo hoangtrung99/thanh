@@ -297,6 +297,8 @@ public final class Core: NSObject, NSApplicationDelegate {
         focus.read = { [unowned self] facts, moved in
             guard facts.app == policy.now.app else { return }
             router.read(facts)
+            policy.read(panel: terminalPanels.contains(facts.app) && facts.isTerminalPanel)
+            followTerminal()
             tellRecorder()
             recorder.note("field", "\(facts.withoutTitles)\(moved ? ", moved" : "")")
             recorder.chose(router.route)
@@ -440,7 +442,7 @@ public final class Core: NSObject, NSApplicationDelegate {
 
     private func followTerminal() {
         let isSeen = policy.looksIntoPane(of: policy.now.app)
-        agents.follow(isSeen ? policy.now.app : nil)
+        agents.follow(isSeen ? policy.now.app : nil, process: focus.process)
         prompt.follow(isSeen ? 0 : focus.process)
     }
 

@@ -3,8 +3,10 @@ import Foundation
 /// Finds the focused pane of the terminal in front, and what runs in it. A window title cannot
 /// tell: agents title their tab after the conversation, and users name tabs. Rex is asked for its
 /// session; Terminal, iTerm2 and Ghostty for the device of their focused pane. In any other
-/// terminal, and when the user refuses that access, the device that reads the keys gives the pane
-/// away (see `TerminalTTY`).
+/// terminal, including the panel of VS Code and Cursor, and when the user refuses that access, the
+/// device that reads the keys gives the pane away (see `TerminalTTY`). Inside tmux the inner
+/// pane is asked of tmux itself, so it is known before a key. When tmux cannot be asked, a key
+/// still shows it.
 /// Safe to share, because everything in here runs on `queue`.
 nonisolated final class PaneFinder: @unchecked Sendable {
     struct Finding: Equatable {
@@ -25,6 +27,10 @@ nonisolated final class PaneFinder: @unchecked Sendable {
         var reads: @Sendable (TimeInterval) -> [dev_t] = TerminalTTY.reads
         var foreground: @Sendable (dev_t) -> (programs: [String], job: pid_t) = TerminalTTY.foreground
         var passwordPrompt: @Sendable (_ beside: dev_t) -> dev_t? = TerminalTTY.passwordPrompt
+        /// The pane tmux shows on that client device, without a key.
+        var paneInside: @Sendable (dev_t) -> dev_t? = TerminalTTY.pane(inside:)
+        /// The devices of the terminals that this app has started.
+        var devicesStartedBy: @Sendable (pid_t) -> [dev_t] = TerminalTTY.devices(startedBy:)
     }
     typealias Ask = @Sendable (_ terminal: String, _ knownHosts: [String: String]) -> TerminalQuestions.Answer
 
@@ -43,6 +49,8 @@ nonisolated final class PaneFinder: @unchecked Sendable {
     private let mayAsk: @Sendable (_ terminal: String, PaneAccess) -> Void
 
     private var front: String?
+    /// The process of the terminal in front, so that its devices can be found before a key.
+    private var process: pid_t = 0
     private var last: Finding?
     private var windowTitle: String?
     /// The device the terminal itself reported.
@@ -79,10 +87,10 @@ nonisolated final class PaneFinder: @unchecked Sendable {
 
     // MARK: - From the main thread
 
-    func follow(_ terminal: String?) {
+    func follow(_ terminal: String?, process: pid_t = 0) {
         queue.async { [self] in
             if terminal != front { (windowTitle, pendingKey, expectsCommand, asksAtNextTick) = (nil, nil, false, false) }
-            (front, last, reader) = (terminal, nil, nil)
+            (front, self.process, last, reader) = (terminal, process, nil, nil)
             tickWhileInFront()
             focusChanged()
         }
@@ -144,7 +152,7 @@ nonisolated final class PaneFinder: @unchecked Sendable {
 
     private func update() {
         guard let front else { return }
-        let finding = front == TerminalQuestions.rex ? lookAtRex() : focused[front].map { look(at: $0, in: front) } ?? Finding(terminal: front, pane: .unknown)
+        let finding = front == TerminalQuestions.rex ? lookAtRex() : shownDevice().map { look(at: $0, in: front) } ?? Finding(terminal: front, pane: .unknown)
         guard finding != last else { return }
         last = finding
         found(finding)
@@ -248,8 +256,22 @@ nonisolated final class PaneFinder: @unchecked Sendable {
         update()
     }
 
-    /// The terminal sees only tmux, not the pane inside it.
-    private func pane(behind device: dev_t) -> dev_t { isMultiplexer(device) ? inner[device] ?? device : device }
+    /// The pane tmux shows, asked of tmux, or the one a key last showed. The terminal itself sees only tmux.
+    private func pane(behind device: dev_t) -> dev_t {
+        guard isMultiplexer(device) else { return device }
+        if let pane = mac.paneInside(device), pane != device { inner[device] = pane; return pane }
+        return inner[device] ?? device
+    }
+
+    /// The pane to look at now. The terminal's own answer comes first, then the one terminal the
+    /// app has started, then the pane a key has shown. Inside tmux each of those is unwrapped.
+    private func shownDevice() -> dev_t? {
+        guard let front else { return nil }
+        if let device = reported[front] { return pane(behind: device) }
+        let started = mac.devicesStartedBy(process)
+        if started.count == 1, let device = started.first { return pane(behind: device) }
+        return focused[front].map(pane(behind:))
+    }
 
     private func terminalReported(_ device: dev_t, in terminal: String) {
         focused[terminal] = pane(behind: device)

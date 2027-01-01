@@ -55,6 +55,52 @@ struct AgentDetectorTests {
         #expect(focused(nil, [tmux]) == tmux)
     }
 
+    @Test func tmuxSocketFlagsAreTakenFromTheClient() {
+        #expect(TerminalTTY.socketArguments(["tmux"]) == [])
+        #expect(TerminalTTY.socketArguments(["tmux", "-L", "work", "attach"]) == ["-L", "work"])
+        #expect(TerminalTTY.socketArguments(["tmux", "-S", "/tmp/s", "-f", "/tmp/c"]) == ["-S", "/tmp/s", "-f", "/tmp/c"])
+        #expect(TerminalTTY.socketArguments(["tmux", "-Lwork"]) == ["-Lwork"])
+    }
+
+    /// The terminal reports tmux, and tmux itself names the pane. No key is needed.
+    @Test func tmuxShowsItsPaneBeforeAKey() async {
+        let found = Shared<[String]>([]), inside = Shared<dev_t>(2)
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["codex"], 3: ["claude"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in [] }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil },
+                                 paneInside: { $0 == 9 ? inside.value : nil }, devicesStartedBy: { _ in [] })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .device(9) }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow("com.apple.Terminal")
+        await settle(finder)
+        #expect(found.value.last == "agent Codex")
+        inside.value = 3
+        finder.queue.sync { finder.tick() }
+        await settle(finder)
+        #expect(found.value.last == "agent Claude Code", "tmux moved the focus, and no key was needed")
+        inside.value = 1
+        finder.queue.sync { finder.tick() }
+        await settle(finder)
+        #expect(found.value.last == "other ")
+        finder.follow(nil)
+    }
+
+    /// VS Code and Cursor cannot be asked. The one terminal they started is enough, and tmux inside it is unwrapped.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func anEditorTerminalSeesTmuxBeforeAKey(terminal: String) async {
+        let found = Shared<[String]>([]), started = Shared<[dev_t]>([9])
+        let names: [dev_t: [String]] = [2: ["claude"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in [] }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil },
+                                 paneInside: { $0 == 9 ? 2 : nil }, devicesStartedBy: { _ in started.value })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal, process: 42)
+        await settle(finder)
+        #expect(found.value.last == "agent Claude Code")
+        started.value = [9, 8]
+        finder.follow(terminal, process: 42)
+        await settle(finder)
+        #expect(found.value.last == "unknown ", "two terminals, and none has the focus yet")
+        finder.follow(nil)
+    }
+
     @Test func theSignInFrontOfATitleIsAnAnimation() {
         #expect(AgentDetector.withoutSign("⠂ Fix login") == AgentDetector.withoutSign("✳ Fix login"))
         #expect(AgentDetector.withoutSign("zsh ~") == "zsh ~")
@@ -105,6 +151,53 @@ struct AgentDetectorTests {
         finder.follow("org.alacritty")
         await settle(finder)
         #expect(found.value.count == 5, "known from the last visit")
+        finder.follow(nil)
+    }
+
+    /// VS Code and Cursor cannot be asked for a tty. After a key, the pane is the device that read it.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func anEditorTerminalFollowsTheKeysLikeAnyOther(terminal: String) async {
+        let reads = Shared<[dev_t]>([]), found = Shared<[String]>([])
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["claude"]]
+        let mac = PaneFinder.Mac(reads: { _ in reads.value }, foreground: { (names[$0] ?? [], 100 + $0) }, passwordPrompt: { _ in nil })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal)
+        await settle(finder)
+        #expect(found.value == ["unknown "], "no key yet, so the pane cannot be told")
+        reads.value = [1]
+        finder.keyPressed(at: 1)
+        await wait { found.value.last == "other " }
+        #expect(found.value.last == "other ")
+        reads.value = [2]
+        finder.keyPressed(at: 2)
+        await wait { found.value.last == "agent Claude Code" }
+        #expect(found.value.last == "agent Claude Code")
+        finder.follow(nil)
+    }
+
+    /// tmux in the VS Code or Cursor panel: the outer device is tmux until a key is read in the pane.
+    @Test(arguments: ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"])
+    func tmuxInsideAnEditorTerminalIsSeenAfterAKey(terminal: String) async {
+        let reads = Shared<[dev_t]>([]), found = Shared<[String]>([])
+        let names: [dev_t: [String]] = [1: ["zsh"], 2: ["codex"], 9: ["tmux"]]
+        let mac = PaneFinder.Mac(reads: { _ in reads.value }, foreground: { (names[$0] ?? [], 1) }, passwordPrompt: { _ in nil })
+        let finder = PaneFinder(agents: agentNames, mac: mac, ask: { _, _ in .none }, found: { found.value.append("\($0.pane) \($0.agent)") })
+        finder.follow(terminal)
+        await settle(finder)
+        #expect(found.value.last == "unknown ", "tmux hides it until a key is pressed")
+        reads.value = [9]
+        finder.keyPressed(at: 1)
+        await wait { found.value.last == "unknown " }
+        try? await Task.sleep(for: .seconds(0.2))
+        #expect(found.value.last == "unknown ", "tmux alone is still unseen")
+        reads.value = [9, 2]
+        finder.keyPressed(at: 2)
+        await wait { found.value.last == "agent Codex" }
+        #expect(found.value.last == "agent Codex")
+        reads.value = [9, 1]
+        finder.keyPressed(at: 3)
+        await wait { found.value.last == "other " }
+        #expect(found.value.last == "other ")
         finder.follow(nil)
     }
 
@@ -215,7 +308,7 @@ struct AgentDetectorTests {
     }
 
     /// Two agents in tmux, or in a terminal that cannot be asked: only the keys show which one has the focus.
-    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", [])] as [(String, [dev_t])])
+    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", []), ("com.microsoft.VSCode", []), ("com.todesktop.230313mzl4w4u92", [9])] as [(String, [dev_t])])
     func theKeysTellThatAnotherPaneHasTheFocus(terminal: String, tmux: [dev_t]) async {
         let panes = await Panes(terminal, tmux.first ?? 0)
         await panes.press(tmux); await panes.press(tmux + [1]); await panes.press(tmux + [1])
@@ -236,7 +329,7 @@ struct AgentDetectorTests {
     }
 
     /// sudo and ssh read a password at Return. Until then nobody has read a key, and the pane of the agent would keep the focus.
-    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", [])] as [(String, [dev_t])])
+    @Test(arguments: [("com.apple.Terminal", [9]), ("org.alacritty", []), ("com.microsoft.VSCode", [9])] as [(String, [dev_t])])
     func aKeyThatNobodyReadsIsForThePasswordPrompt(terminal: String, tmux: [dev_t]) async {
         let panes = await Panes(terminal, tmux.first ?? 0), agent = "\(terminal) 1 1 agent"
         await panes.press(tmux + [1]); await panes.press(tmux)

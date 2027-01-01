@@ -9,6 +9,8 @@ nonisolated struct FocusFacts: Equatable, Sendable {
     var window: String?           // title of the window
     var windowID: UInt?           // the same for as long as the window is there
     var isForText: Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role) }
+    /// The terminal panel of VS Code, Cursor and their relatives. The class is that of xterm.js, the label is translated.
+    var isTerminalPanel: Bool { domClasses.contains("xterm-helper-textarea") || label?.hasPrefix("Terminal") ?? false }
     /// Also one that the user has made visible, which is a field like any other then.
     var namesPassword: Bool {
         [title, identifier, placeholder, label, domIdentifier].contains {
@@ -228,8 +230,7 @@ final class Router {
     private var firstMatch: Route {
         let app = facts.app, role = facts.role
 
-        // The terminal panel of VS Code, Cursor and their relatives. The class is that of xterm.js, the label is translated.
-        let isPanel = facts.domClasses.contains("xterm-helper-textarea") || facts.label?.hasPrefix("Terminal") ?? false
+        let isPanel = facts.isTerminalPanel
         // Of a page as well, where macOS does not lock the keyboard. No mark belongs in a password. Most editors do not say
         // whether the caret is in their terminal.
         if facts.subrole == "AXSecureTextField" || asksForPassword && (isPanel || facts.domIdentifier == nil) { return .nothing }
